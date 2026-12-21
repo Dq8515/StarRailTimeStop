@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build release artifacts
+        shell: bash
+        run: bash scripts/build_release.sh "${{ github.ref_name }}"
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -f "docs/release-notes-${TAG}.md" ]; then
+            gh release create "$TAG" dist/*.exe dist/*.zip dist/SHA256SUMS.txt \
+              --title "崩铁时停 ${TAG}" \
+              --notes-file "docs/release-notes-${TAG}.md" \
+              --verify-tag
+          else
+            gh release create "$TAG" dist/*.exe dist/*.zip dist/SHA256SUMS.txt \
+              --title "崩铁时停 ${TAG}" \
+              --generate-notes \
+              --verify-tag
+          fi
