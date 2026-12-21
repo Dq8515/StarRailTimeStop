@@ -1,0 +1,86 @@
+name: 问题反馈
+description: 报告程序崩溃、映射失效或其他异常行为。
+title: "[问题] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先查看 [README 的常见问题](https://github.com/Dq8515/StarRailTimeStop/blob/main/README.md)。请不要上传游戏账号、邮箱等个人信息。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 发生了什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动崩铁时停
+        2. 进入战斗
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: 使用的版本
+      options:
+        - 安装版（Setup.exe）
+        - 便携版（Portable.zip）
+        - 从源码构建
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: 崩铁时停版本
+      placeholder: 例如 v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows 版本
+      placeholder: 例如 Windows 11 24H2 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: vigembus
+    attributes:
+      label: ViGEmBus 驱动状态
+      options:
+        - 已安装
+        - 未安装
+        - 不确定
+    validations:
+      required: true
+  - type: dropdown
+    id: admin
+    attributes:
+      label: 游戏是否以管理员身份运行
+      options:
+        - "否"
+        - "是"
+        - 不确定
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 已确认
+      options:
+        - label: 游戏进程名是 StarRail.exe
+          required: true
+        - label: 按住上侧键期间只按了 1～4
+        - label: 已用 SHA256SUMS.txt 校验下载文件

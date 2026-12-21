@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README（下载、安装与常见问题）
+    url: https://github.com/Dq8515/StarRailTimeStop/blob/main/README.md
+    about: 提交问题前请先查看 README。
