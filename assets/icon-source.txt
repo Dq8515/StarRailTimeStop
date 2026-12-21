@@ -1,0 +1,4 @@
+Icon: Herta round icon (Honkai: Star Rail)
+Source: https://skowt.cc/a/HDludhA3i
+Original asset rights: (c) miHoYo / HoYoverse. Non-commercial fan use only.
+Used locally as the window and executable icon for StarRailTimeStop.
