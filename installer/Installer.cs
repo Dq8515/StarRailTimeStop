@@ -196,7 +196,6 @@ namespace StarRailTimeStop
 
     internal sealed class InstallerForm : Form
     {
-        private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\StarRailTimeStop";
         private const int CardX = 24;
         private const int CardY = 98;
         private const int CardWidth = 552;
@@ -395,7 +394,7 @@ namespace StarRailTimeStop
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             TextRenderer.DrawText(
                 g,
-                "每用户安装，不需要管理员权限；不会覆盖已有的 mapping.ini。",
+                "仅为当前用户安装，保留已有按键配置。关闭运行中的程序时可能需要管理员授权。",
                 Theme.FontSmall,
                 new Rectangle(48, 170, 504, 20),
                 Theme.TextMuted,
@@ -558,8 +557,13 @@ namespace StarRailTimeStop
             {
                 return;
             }
-            if (!ConfirmCloseRunningApp())
+            try
             {
+                if (!Maintenance.Prepare(this, Path.Combine(targetDir, Installation.AppName), false, null)) return;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "安装已停止。\r\n" + ex.Message, "崩铁时停 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -582,18 +586,15 @@ namespace StarRailTimeStop
                 SetProgress(38);
                 Application.DoEvents();
 
-                Directory.CreateDirectory(targetDir);
-                string exePath = Path.Combine(targetDir, "StarRailTimeStop.exe");
-                string uninstallerPath = Path.Combine(targetDir, "Uninstall.exe");
-                WriteResource("payload.app", exePath);
-                WriteResource("payload.vigemclient", Path.Combine(targetDir, "ViGEmClient.dll"));
-                WriteResource("payload.uninstall", uninstallerPath);
-
-                string licensesDir = Path.Combine(targetDir, "licenses");
-                Directory.CreateDirectory(licensesDir);
-                WriteResource("payload.license", Path.Combine(licensesDir, "LICENSE"));
-                WriteResource("payload.notices", Path.Combine(licensesDir, "THIRD-PARTY-NOTICES.md"));
-                WriteResource("payload.iconsource", Path.Combine(licensesDir, "icon-source.txt"));
+                string exePath = Path.Combine(targetDir, Installation.AppName);
+                string uninstallerPath = Path.Combine(targetDir, Installation.UninstallerName);
+                Installation.CheckDirectory(targetDir, true);
+                Maintenance.CheckStopped(exePath);
+                Directory.CreateDirectory(Path.Combine(targetDir, "licenses"));
+                for (int i = 0; i < Installation.Files.GetLength(0); i++)
+                {
+                    WriteResource(Installation.Files[i, 0], Path.Combine(targetDir, Installation.Files[i, 1]));
+                }
 
                 SetStatus("正在创建快捷方式…");
                 SetProgress(72);
@@ -660,6 +661,8 @@ namespace StarRailTimeStop
             try
             {
                 value = Path.GetFullPath(value);
+                Installation.CheckDirectory(value, true);
+                value = value.TrimEnd(Path.DirectorySeparatorChar);
             }
             catch (Exception ex)
             {
@@ -667,60 +670,8 @@ namespace StarRailTimeStop
                 return false;
             }
 
-            string root = Path.GetPathRoot(value);
-            if (string.Equals(value.TrimEnd(Path.DirectorySeparatorChar), root.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
-            {
-                MessageBox.Show(this, "不能安装到磁盘根目录，请选择其他文件夹。", "崩铁时停 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return false;
-            }
-
-            if (Directory.Exists(value))
-            {
-                string[] entries = Directory.GetFileSystemEntries(value);
-                bool existingInstall = File.Exists(Path.Combine(value, "StarRailTimeStop.exe")) || File.Exists(Path.Combine(value, "Uninstall.exe"));
-                if (entries.Length > 0 && !existingInstall)
-                {
-                    MessageBox.Show(this, "目标文件夹不是空的，请选择空文件夹或其他位置。", "崩铁时停 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return false;
-                }
-            }
-
             targetDir = value;
             pathBox.Text = value;
-            return true;
-        }
-
-        private bool ConfirmCloseRunningApp()
-        {
-            Process[] processes = Process.GetProcessesByName("StarRailTimeStop");
-            if (processes.Length == 0)
-            {
-                return true;
-            }
-
-            DialogResult result = MessageBox.Show(
-                this,
-                "检测到「崩铁时停」正在运行。安装前需要先关闭它。\r\n\r\n是否自动关闭并继续安装？",
-                "崩铁时停 安装程序",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1);
-            if (result != DialogResult.Yes)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < processes.Length; i++)
-            {
-                try
-                {
-                    processes[i].Kill();
-                    processes[i].WaitForExit(3000);
-                }
-                catch
-                {
-                }
-            }
             return true;
         }
 
@@ -889,10 +840,9 @@ namespace StarRailTimeStop
             long bytes = 0;
             try
             {
-                string[] files = Directory.GetFiles(targetDir, "*", SearchOption.AllDirectories);
-                for (int i = 0; i < files.Length; i++)
+                for (int i = 0; i < Installation.Files.GetLength(0); i++)
                 {
-                    bytes += new FileInfo(files[i]).Length;
+                    bytes += new FileInfo(Path.Combine(targetDir, Installation.Files[i, 1])).Length;
                 }
             }
             catch
@@ -900,7 +850,7 @@ namespace StarRailTimeStop
             }
             int estimatedKb = (int)Math.Max(1, bytes / 1024);
 
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKey))
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Installation.RegistryPath))
             {
                 key.SetValue("DisplayName", "崩铁时停 (StarRailTimeStop)");
                 key.SetValue("DisplayVersion", BuildInfo.Version);
@@ -947,17 +897,23 @@ namespace StarRailTimeStop
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == Maintenance.HelperArgument)
+            {
+                return Maintenance.RunHelper(args[1], null);
+            }
             try
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new InstallerForm());
+                return 0;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("安装程序启动失败：\r\n" + ex.Message, "崩铁时停 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
             }
         }
     }

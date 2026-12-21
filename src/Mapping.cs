@@ -287,7 +287,7 @@ namespace StarRailTimeStop
         private const ushort ButtonX = 0x4000;
         private const ushort ButtonY = 0x8000;
 
-        private readonly VirtualPad pad;
+        private VirtualPad pad;
         private readonly int[] keys = new int[MappingConfig.RowCount];
         private readonly bool[] roleOwned = new bool[4];
         private readonly HashSet<int> downKeys = new HashSet<int>();
@@ -300,6 +300,17 @@ namespace StarRailTimeStop
         public MappingEngine(VirtualPad pad)
         {
             this.pad = pad;
+        }
+
+        public void SetPad(VirtualPad newPad)
+        {
+            // Keep physical key history so an auto-repeat cannot replay a held trigger.
+            pad = newPad;
+            triggerOwned = false;
+            triggerActive = false;
+            Array.Clear(roleOwned, 0, roleOwned.Length);
+            padButtons = 0;
+            padLeftTrigger = 0;
         }
 
         public void SetKeys(int[] newKeys)
@@ -342,6 +353,8 @@ namespace StarRailTimeStop
             {
                 downKeys.Remove(code);
             }
+
+            if (pad == null) return false;
 
             if (!down)
             {
@@ -418,6 +431,7 @@ namespace StarRailTimeStop
 
         private void UpdatePad()
         {
+            if (pad == null) return;
             ushort buttons = 0;
             if (triggerActive)
             {

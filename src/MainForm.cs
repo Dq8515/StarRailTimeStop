@@ -1,9 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace StarRailTimeStop
@@ -25,8 +27,17 @@ namespace StarRailTimeStop
         private readonly MappingConfig config;
         private readonly MappingRow[] rowControls = new MappingRow[MappingConfig.RowCount];
         private readonly Bitmap hertaBitmap;
+        private readonly bool startHidden;
         private StyledButton resetButton;
+        private ThemeCheckBox autoStartCheck;
+        private bool allowVisible;
+        private bool updatingAutoStart;
         private VirtualPad pad;
+        private Task<VirtualPad> reconnect;
+        private readonly Stopwatch padTimer = Stopwatch.StartNew();
+        private string padError;
+        private NotifyIcon trayIcon;
+        private ContextMenuStrip trayMenu;
         private MappingEngine engine;
         private InputHook hook;
         private Timer foregroundTimer;
@@ -37,8 +48,10 @@ namespace StarRailTimeStop
         private bool errorShown;
         private string runtimeError;
 
-        public MainForm()
+        public MainForm(bool startHidden)
         {
+            this.startHidden = startHidden;
+            allowVisible = !startHidden;
             configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mapping.ini");
             config = MappingConfig.Load(configPath);
             hertaBitmap = Theme.LoadBitmap("StarRailTimeStop.herta.png");
@@ -55,7 +68,15 @@ namespace StarRailTimeStop
             InputHook createdHook = null;
             try
             {
-                createdPad = new VirtualPad();
+                try
+                {
+                    createdPad = new VirtualPad();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    // The driver may not be ready yet when Windows starts the login task.
+                    padError = ex.Message;
+                }
                 MappingEngine createdEngine = new MappingEngine(createdPad);
                 createdEngine.SetKeys(config.Keys);
                 createdHook = new InputHook(OnInput);
@@ -84,6 +105,56 @@ namespace StarRailTimeStop
             UpdateKeyLabels();
             RefreshForeground();
             UpdateStatus();
+
+            if (!startHidden)
+            {
+                try
+                {
+                    AutoStart.MigrateLegacy(Application.ExecutablePath);
+                }
+                catch (Exception ex)
+                {
+                    ShowRuntimeError(ex);
+                }
+            }
+
+            updatingAutoStart = true;
+            try
+            {
+                try
+                {
+                    autoStartCheck.Checked = AutoStart.IsEnabled(Application.ExecutablePath);
+                }
+                catch (Exception ex)
+                {
+                    ShowRuntimeError(ex);
+                }
+            }
+            finally
+            {
+                updatingAutoStart = false;
+            }
+            CreateTrayIcon();
+        }
+
+        private void CreateTrayIcon()
+        {
+            trayMenu = new ContextMenuStrip();
+            trayMenu.Items.Add("打开崩铁时停", null, delegate { ShowMainWindow(); });
+            ToolStripItem hide = trayMenu.Items.Add("隐藏窗口", null, delegate { Hide(); });
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add("退出", null, delegate { Close(); });
+            trayMenu.Opening += delegate { hide.Enabled = Visible; };
+
+            trayIcon = new NotifyIcon();
+            trayIcon.Icon = Icon ?? SystemIcons.Application;
+            trayIcon.ContextMenuStrip = trayMenu;
+            trayIcon.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) ShowMainWindow();
+            };
+            UpdateStatus();
+            trayIcon.Visible = true;
         }
 
         private void BuildUi()
@@ -126,6 +197,16 @@ namespace StarRailTimeStop
             resetButton.Click += OnResetClick;
             Controls.Add(resetButton);
 
+            autoStartCheck = new ThemeCheckBox();
+            autoStartCheck.Text = "开机自启动（隐藏运行）";
+            autoStartCheck.Location = new Point(154, 490);
+            autoStartCheck.Size = new Size(198, 24);
+            autoStartCheck.TabIndex = 2;
+            autoStartCheck.AccessibleName = "开机自启动";
+            autoStartCheck.AccessibleDescription = "登录 Windows 后在后台隐藏运行";
+            autoStartCheck.CheckedChanged += OnAutoStartCheckedChanged;
+            Controls.Add(autoStartCheck);
+
             ClientSize = new Size(640, 548);
         }
 
@@ -133,12 +214,51 @@ namespace StarRailTimeStop
         {
             base.OnHandleCreated(e);
             Theme.EnableDarkTitleBar(this);
+            ChangeWindowMessageFilterEx(Handle, (uint)Program.ShowWindowMessage, 1, IntPtr.Zero);
         }
 
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
             Theme.EnableDarkTitleBar(this);
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (startHidden && !allowVisible)
+            {
+                if (!IsHandleCreated)
+                {
+                    CreateHandle();
+                }
+                value = false;
+            }
+            base.SetVisibleCore(value);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Program.ShowWindowMessage)
+            {
+                ShowMainWindow();
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void ShowMainWindow()
+        {
+            allowVisible = true;
+            if (!Visible)
+            {
+                Show();
+            }
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+            Activate();
+            SetForegroundWindow(Handle);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -190,7 +310,7 @@ namespace StarRailTimeStop
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
 
             Rectangle pill = new Rectangle(ClientSize.Width - 24 - 152, 36, 152, 32);
-            if (runtimeError != null)
+            if (padError != null || runtimeError != null)
             {
                 Theme.FillRoundRect(g, pill, 16f, Theme.ErrorBg);
                 Theme.DrawRoundRect(g, pill, 16f, Theme.ErrorBorder, 1f);
@@ -200,7 +320,7 @@ namespace StarRailTimeStop
                 }
                 TextRenderer.DrawText(
                     g,
-                    "运行出错",
+                    padError != null ? "手柄重连中" : "运行出错",
                     Theme.FontSubtitle,
                     new Rectangle(pill.X + 30, pill.Y, pill.Width - 38, pill.Height),
                     Color.FromArgb(255, 201, 208),
@@ -262,10 +382,10 @@ namespace StarRailTimeStop
                 Theme.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
 
-            string hintText = runtimeError != null
+            string hintText = padError != null ? "正在自动重连。 " + padError : runtimeError != null
                 ? ("出错：" + runtimeError)
                 : "点击「修改」后按下新按键，按 Esc 取消；手柄输出固定为 LT、X、Y、A、B。";
-            Color hintColor = runtimeError != null ? Theme.ErrorText : Theme.TextMuted;
+            Color hintColor = padError != null || runtimeError != null ? Theme.ErrorText : Theme.TextMuted;
             TextRenderer.DrawText(
                 g,
                 hintText,
@@ -294,6 +414,62 @@ namespace StarRailTimeStop
         private void OnForegroundTimerTick(object sender, EventArgs e)
         {
             RefreshForeground();
+            CheckPad();
+        }
+
+        private void CheckPad()
+        {
+            if (reconnect != null)
+            {
+                if (!reconnect.IsCompleted) return;
+                Task<VirtualPad> finished = reconnect;
+                reconnect = null;
+                padTimer.Restart();
+                if (finished.IsFaulted)
+                {
+                    padError = finished.Exception.GetBaseException().Message;
+                }
+                else
+                {
+                    pad = finished.Result;
+                    engine.SetPad(pad);
+                    padError = null;
+                }
+                UpdateStatus();
+                return;
+            }
+
+            if (padTimer.ElapsedMilliseconds < 3000) return;
+            padTimer.Restart();
+            if (pad == null)
+            {
+                reconnect = Task.Run(() => new VirtualPad());
+                return;
+            }
+            try
+            {
+                pad.CheckConnection();
+            }
+            catch (PadDisconnectedException ex)
+            {
+                ReconnectPad(ex);
+            }
+        }
+
+        private void ReconnectPad(PadDisconnectedException ex)
+        {
+            if (pad == null) return;
+            VirtualPad previous = pad;
+            pad = null;
+            engine.SetPad(null);
+            padError = ex.Message;
+            // Dispose the old target before creating its replacement, outside the input hook.
+            reconnect = Task.Run(delegate
+            {
+                previous.Dispose();
+                return new VirtualPad();
+            });
+            UpdateStatus();
         }
 
         private void RefreshForeground()
@@ -321,6 +497,12 @@ namespace StarRailTimeStop
 
         private void UpdateStatus()
         {
+            if (trayIcon != null)
+            {
+                string state = padError != null ? "手柄重连中" : runtimeError != null ? "运行出错" :
+                    gameForeground ? "映射已生效" : "等待崩铁窗口";
+                trayIcon.Text = "崩铁时停 · " + state;
+            }
             Invalidate();
         }
 
@@ -350,8 +532,14 @@ namespace StarRailTimeStop
 
         private void ShowRuntimeError(Exception ex)
         {
+            PadDisconnectedException disconnected = ex as PadDisconnectedException;
+            if (disconnected != null)
+            {
+                ReconnectPad(disconnected);
+                return;
+            }
             runtimeError = ex.Message;
-            Invalidate();
+            UpdateStatus();
             if (!errorShown)
             {
                 errorShown = true;
@@ -446,6 +634,40 @@ namespace StarRailTimeStop
             }
         }
 
+        private void OnAutoStartCheckedChanged(object sender, EventArgs e)
+        {
+            if (updatingAutoStart)
+            {
+                return;
+            }
+
+            bool enable = autoStartCheck.Checked;
+            try
+            {
+                if (enable)
+                {
+                    AutoStart.Enable(Application.ExecutablePath);
+                }
+                else
+                {
+                    AutoStart.Disable(Application.ExecutablePath);
+                }
+            }
+            catch (Exception ex)
+            {
+                updatingAutoStart = true;
+                try
+                {
+                    autoStartCheck.Checked = !enable;
+                }
+                finally
+                {
+                    updatingAutoStart = false;
+                }
+                MessageBox.Show(this, "保存开机自启动设置失败：\r\n" + ex.Message, "崩铁时停", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
         private bool IsStarRailForeground()
         {
             IntPtr hwnd = GetForegroundWindow();
@@ -489,6 +711,13 @@ namespace StarRailTimeStop
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (trayIcon != null)
+            {
+                trayIcon.Visible = false;
+                trayIcon.Dispose();
+                trayIcon = null;
+                trayMenu.Dispose();
+            }
             if (foregroundTimer != null)
             {
                 foregroundTimer.Stop();
@@ -505,6 +734,15 @@ namespace StarRailTimeStop
                 pad.Dispose();
                 pad = null;
             }
+            if (reconnect != null)
+            {
+                reconnect.ContinueWith(delegate(Task<VirtualPad> pending)
+                {
+                    if (pending.Status == TaskStatus.RanToCompletion) pending.Result.Dispose();
+                    else if (pending.IsFaulted) pending.Exception.Handle(delegate { return true; });
+                }, TaskContinuationOptions.ExecuteSynchronously);
+                reconnect = null;
+            }
             if (hertaBitmap != null)
             {
                 hertaBitmap.Dispose();
@@ -514,8 +752,14 @@ namespace StarRailTimeStop
 
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint message, uint action, IntPtr changeFilterStruct);
+
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);

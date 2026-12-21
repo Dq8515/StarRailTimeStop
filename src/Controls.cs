@@ -205,6 +205,96 @@ namespace StarRailTimeStop
         }
     }
 
+    internal sealed class ThemeCheckBox : CheckBox
+    {
+        private bool hovered;
+
+        public ThemeCheckBox()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            AutoSize = false;
+            UseMnemonic = false;
+            Cursor = Cursors.Hand;
+            Font = Theme.FontCaption;
+            BackColor = Theme.BgBottom;
+            ForeColor = Theme.TextSecondary;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hovered = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            Graphics g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+
+            float boxSize = 17f;
+            RectangleF box = new RectangleF(1.5f, (Height - boxSize) / 2f - 0.5f, boxSize, boxSize);
+            if (Checked)
+            {
+                using (LinearGradientBrush brush = new LinearGradientBrush(new RectangleF(box.X - 1f, box.Y - 1f, box.Width + 2f, box.Height + 2f), Theme.AccentDeep, Theme.Accent, LinearGradientMode.Horizontal))
+                {
+                    Theme.FillRoundRect(g, box, 4.5f, brush);
+                }
+                Theme.DrawRoundRect(g, box, 4.5f, Theme.AccentSoft, 1f);
+                using (Pen check = new Pen(Color.FromArgb(250, 245, 255), 2f))
+                {
+                    check.StartCap = LineCap.Round;
+                    check.EndCap = LineCap.Round;
+                    g.DrawLines(check, new PointF[]
+                    {
+                        new PointF(box.X + 4.2f, box.Y + 8.8f),
+                        new PointF(box.X + 7.2f, box.Y + 11.8f),
+                        new PointF(box.X + 13f, box.Y + 5.2f)
+                    });
+                }
+            }
+            else
+            {
+                Theme.FillRoundRect(g, box, 4.5f, hovered ? Theme.CardHover : Theme.KeyBgBottom);
+                Theme.DrawRoundRect(g, box, 4.5f, hovered ? Theme.AccentSoft : Theme.KeyBorder, 1f);
+            }
+
+            if (Focused)
+            {
+                Theme.DrawRoundRect(g, new RectangleF(0.5f, 2.5f, Width - 1f, Height - 5f), 5f, Color.FromArgb(150, Theme.Gold), 1f);
+            }
+
+            Color textColor = (Checked || hovered) ? Theme.TextPrimary : Theme.TextSecondary;
+            TextRenderer.DrawText(
+                g,
+                Text,
+                Font,
+                new Rectangle(26, 0, Width - 26, Height),
+                textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+
     internal sealed class CardPanel : Panel
     {
         public CardPanel()

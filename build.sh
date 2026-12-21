@@ -32,7 +32,7 @@ EOF
   -win32manifest:'assets\app.manifest' \
   -resource:'assets\herta.png,StarRailTimeStop.herta.png' \
   -resource:'assets\herta.ico,StarRailTimeStop.herta.ico' \
-  -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll \
-  'src\Program.cs' 'src\MainForm.cs' 'src\Theme.cs' 'src\Controls.cs' 'src\InputHook.cs' 'src\Mapping.cs' 'src\VirtualPad.cs' '.build\VersionInfo.cs'
+  -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll -r:System.Xml.dll -r:Microsoft.CSharp.dll \
+  'src\Program.cs' 'src\MainForm.cs' 'src\Theme.cs' 'src\Controls.cs' 'src\InputHook.cs' 'src\Mapping.cs' 'src\VirtualPad.cs' 'src\AutoStart.cs' 'src\Elevation.cs' '.build\VersionInfo.cs'
 
 cp -f vendor/ViGEmClient/ViGEmClient.dll ViGEmClient.dll

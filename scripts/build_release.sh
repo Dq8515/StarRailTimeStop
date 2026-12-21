@@ -42,8 +42,9 @@ EOF
 
 "$CSC" -nologo -codepage:65001 -target:winexe -platform:x64 -optimize+ -out:'.build\Uninstall.exe' \
   -win32icon:'assets\herta.ico' \
-  -r:System.dll -r:System.Windows.Forms.dll \
-  'installer\Uninstaller.cs'
+  -win32manifest:'assets\app.manifest' \
+  -r:System.dll -r:System.Core.dll -r:System.Xml.dll -r:System.Windows.Forms.dll -r:Microsoft.CSharp.dll \
+  'installer\Uninstaller.cs' 'installer\Installation.cs' 'installer\Maintenance.cs' 'src\AutoStart.cs' 'src\Elevation.cs'
 
 "$CSC" -nologo -codepage:65001 -target:winexe -platform:x64 -optimize+ \
   -out:"dist\\StarRailTimeStop-${TAG}-Setup.exe" \
@@ -59,7 +60,7 @@ EOF
   -resource:'THIRD-PARTY-NOTICES.md,payload.notices' \
   -resource:'assets\icon-source.txt,payload.iconsource' \
   -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll \
-  'installer\Installer.cs' 'src\Theme.cs' '.build\InstallerInfo.cs'
+  'installer\Installer.cs' 'installer\Installation.cs' 'installer\Maintenance.cs' 'src\Elevation.cs' 'src\Theme.cs' '.build\InstallerInfo.cs'
 
 PORTABLE_ROOT=".build/portable/StarRailTimeStop-${TAG}"
 rm -rf .build/portable

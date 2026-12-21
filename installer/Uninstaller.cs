@@ -11,208 +11,184 @@ namespace StarRailTimeStop.Uninstaller
 {
     internal static class Program
     {
-        private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\StarRailTimeStop";
+        private const string TempPrefix = "StarRailTimeStop_uninstall_";
 
         [STAThread]
         private static int Main(string[] args)
         {
-            if (args.Length >= 3 && string.Equals(args[0], "--cleanup", StringComparison.OrdinalIgnoreCase))
+            string self = Assembly.GetExecutingAssembly().Location;
+            string installDir = Path.GetDirectoryName(self);
+            string exePath = Path.Combine(installDir, Installation.AppName);
+            bool silent = args.Length == 1 && string.Equals(args[0], "--silent", StringComparison.OrdinalIgnoreCase);
+            if (args.Length == 1 && args[0] == Maintenance.HelperArgument)
             {
-                Cleanup(args[1], args[2]);
-                return 0;
-            }
-
-            if (args.Length >= 1 && string.Equals(args[0], "--silent", StringComparison.OrdinalIgnoreCase))
-            {
-                CloseRunningApp(true);
-                Uninstall();
-                return 0;
-            }
-
-            Application.EnableVisualStyles();
-            DialogResult result = MessageBox.Show(
-                "确定要卸载「崩铁时停」吗？\r\n\r\n程序文件、快捷方式和卸载项会被删除。\r\nViGEmBus 驱动会保留，以免影响其他程序。",
-                "卸载 崩铁时停",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2);
-            if (result != DialogResult.Yes)
-            {
-                return 0;
-            }
-
-            if (!CloseRunningApp(false))
-            {
-                return 0;
-            }
-            Uninstall();
-            return 0;
-        }
-
-        private static void Uninstall()
-        {
-            string installDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string selfExe = Assembly.GetExecutingAssembly().Location;
-
-            TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "崩铁时停.lnk"));
-            TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "崩铁时停.lnk"));
-
-            try
-            {
-                Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
-            }
-            catch
-            {
+                return Maintenance.RunHelper(exePath, AutoStart.RemoveMatchingTask);
             }
 
             try
             {
-                string[] files = Directory.GetFiles(installDir, "*", SearchOption.AllDirectories);
-                for (int i = 0; i < files.Length; i++)
+                if (args.Length == 3 && args[0] == "--cleanup")
                 {
-                    if (!string.Equals(Path.GetFullPath(files[i]), Path.GetFullPath(selfExe), StringComparison.OrdinalIgnoreCase))
-                    {
-                        TryDelete(files[i]);
-                    }
+                    return Cleanup(self, args[1], args[2]) ? 0 : 1;
                 }
-            }
-            catch
-            {
-            }
+                if (args.Length != 0 && !silent) return 1;
+                Application.EnableVisualStyles();
+                Installation.CheckDirectory(installDir, false);
+                if (!Installation.SamePath(self, Path.Combine(installDir, Installation.UninstallerName))) return 1;
 
-            try
-            {
-                string[] dirs = Directory.GetDirectories(installDir);
-                for (int i = 0; i < dirs.Length; i++)
+                if (!silent && MessageBox.Show(
+                    "确定要卸载「崩铁时停」吗？\r\n\r\n将删除程序文件、快捷方式和对应的开机启动项。\r\n保留 mapping.ini、其他个人文件和 ViGEmBus 驱动。",
+                    "卸载 崩铁时停", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 {
-                    try
-                    {
-                        Directory.Delete(dirs[i], true);
-                    }
-                    catch
-                    {
-                    }
+                    return 0;
                 }
-            }
-            catch
-            {
-            }
 
-            string temp = Path.Combine(Path.GetTempPath(), "StarRailTimeStop_uninstall_" + Process.GetCurrentProcess().Id + ".exe");
-            try
-            {
-                File.Copy(selfExe, temp, true);
-                ProcessStartInfo info = new ProcessStartInfo(temp, "--cleanup " + Process.GetCurrentProcess().Id + " \"" + installDir + "\"");
+                // Leave the installation and its registry entry intact on a failed preflight.
+                if (!Maintenance.Prepare(null, exePath, silent, AutoStart.RemoveMatchingTask)) return 1;
+                AutoStart.DeleteLegacyRunValue(exePath);
+                Installation.CheckDirectory(installDir, false);
+                Maintenance.CheckStopped(exePath);
+                DeleteShortcut(Environment.SpecialFolder.DesktopDirectory, exePath);
+                DeleteShortcut(Environment.SpecialFolder.Programs, exePath);
+
+                Installation.RemovePayload(installDir);
+
+                // A running executable cannot delete itself. The copy can only remove the
+                // matching Uninstall.exe after the parent exits, never a directory tree.
+                string temp = Path.Combine(Path.GetTempPath(), TempPrefix + Guid.NewGuid().ToString("N") + ".exe");
+                File.Copy(self, temp, false);
+                string mode = silent ? "silent" : "interactive";
+                ProcessStartInfo info = new ProcessStartInfo(temp, "--cleanup " + Process.GetCurrentProcess().Id + " " + mode);
                 info.UseShellExecute = false;
                 info.CreateNoWindow = true;
                 info.WorkingDirectory = Path.GetTempPath();
-                Process.Start(info);
+                info.EnvironmentVariables["StarRailTimeStopCleanupPath"] = installDir;
+                using (Process worker = Process.Start(info))
+                {
+                    if (worker == null) throw new InvalidOperationException("无法启动卸载清理程序。");
+                }
+                return 0;
             }
-            catch
+            catch (Exception ex)
             {
-                MoveFileEx(selfExe, null, 4);
+                if (!silent && !(args.Length == 3 && args[0] == "--cleanup" && args[2] == "silent"))
+                {
+                    MessageBox.Show("卸载未完成，请解决以下问题后重试。\r\n" + ex.Message,
+                        "卸载 崩铁时停", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return 1;
             }
         }
 
-        private static void Cleanup(string pidText, string installDir)
+        private static bool Cleanup(string self, string pidText, string mode)
         {
             int pid;
-            if (int.TryParse(pidText, out pid))
+            Guid id;
+            string name = Path.GetFileNameWithoutExtension(self);
+            if (!int.TryParse(pidText, out pid) || pid <= 0 || (mode != "silent" && mode != "interactive") ||
+                !Installation.SamePath(Path.GetDirectoryName(self), Path.GetTempPath()) ||
+                !name.StartsWith(TempPrefix, StringComparison.Ordinal) ||
+                !Guid.TryParseExact(name.Substring(TempPrefix.Length), "N", out id))
             {
-                try
-                {
-                    Process process = Process.GetProcessById(pid);
-                    process.WaitForExit(8000);
-                }
-                catch
-                {
-                }
+                return false;
             }
 
-            for (int i = 0; i < 40; i++)
+            try
             {
                 try
                 {
-                    if (Directory.Exists(installDir))
+                    using (Process parent = Process.GetProcessById(pid))
                     {
-                        Directory.Delete(installDir, true);
+                        if (!parent.WaitForExit(8000)) throw new TimeoutException("卸载程序尚未退出。");
                     }
-                    if (!Directory.Exists(installDir))
+                }
+                catch (ArgumentException) { } // The parent already exited.
+
+                string directory = Environment.GetEnvironmentVariable("StarRailTimeStopCleanupPath");
+                Installation.CheckDirectory(directory, false);
+                string uninstaller = Path.Combine(directory, Installation.UninstallerName);
+                if (File.Exists(Path.Combine(directory, Installation.AppName)) ||
+                    !SameFile(self, uninstaller))
+                {
+                    throw new InvalidOperationException("安装内容已变化，已停止清理。");
+                }
+                for (int i = 0; ; i++)
+                {
+                    try
                     {
+                        File.Delete(uninstaller);
                         break;
                     }
+                    catch (IOException)
+                    {
+                        if (i >= 19) throw;
+                        Thread.Sleep(100);
+                    }
                 }
-                catch
+                if (Installation.IsRegistered(directory))
                 {
+                    Registry.CurrentUser.DeleteSubKeyTree(Installation.RegistryPath, false);
                 }
-                Thread.Sleep(200);
+                Installation.DeleteIfEmpty(directory);
+                return true;
             }
+            finally
+            {
+                RemoveTemporaryCopy(self, id);
+            }
+        }
 
-            string self = Assembly.GetExecutingAssembly().Location;
+        private static bool SameFile(string copy, string original)
+        {
+            if (new FileInfo(copy).Length != new FileInfo(original).Length) return false;
+            byte[] first = File.ReadAllBytes(copy);
+            byte[] second = File.ReadAllBytes(original);
+            if (first.Length != second.Length) return false;
+            for (int i = 0; i < first.Length; i++)
+            {
+                if (first[i] != second[i]) return false;
+            }
+            return true;
+        }
+
+        private static void RemoveTemporaryCopy(string self, Guid id)
+        {
             try
             {
                 ProcessStartInfo info = new ProcessStartInfo();
-                info.FileName = "cmd.exe";
-                info.Arguments = "/d /c ping -n 2 127.0.0.1 >nul & del /f /q \"" + self + "\"";
+                info.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                info.Arguments = "/d /c ping -n 2 127.0.0.1 >nul & del /f /q " + TempPrefix + id.ToString("N") + ".exe";
                 info.CreateNoWindow = true;
                 info.UseShellExecute = false;
                 info.WorkingDirectory = Path.GetTempPath();
                 info.WindowStyle = ProcessWindowStyle.Hidden;
-                Process.Start(info);
+                using (Process cleanup = Process.Start(info)) { }
             }
-            catch
+            catch (System.ComponentModel.Win32Exception)
             {
                 MoveFileEx(self, null, 4);
             }
         }
 
-        private static bool CloseRunningApp(bool silent)
+        private static void DeleteShortcut(Environment.SpecialFolder folder, string exe)
         {
-            Process[] processes = Process.GetProcessesByName("StarRailTimeStop");
-            if (processes.Length == 0)
-            {
-                return true;
-            }
+            string directory = Environment.GetFolderPath(folder);
+            if (string.IsNullOrEmpty(directory)) return;
+            string path = Path.Combine(directory, "崩铁时停.lnk");
+            if (!File.Exists(path)) return;
 
-            if (!silent)
-            {
-                DialogResult result = MessageBox.Show(
-                    "检测到「崩铁时停」正在运行。卸载前需要先关闭它。\r\n\r\n是否自动关闭并继续卸载？",
-                    "卸载 崩铁时停",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button1);
-                if (result != DialogResult.Yes)
-                {
-                    return false;
-                }
-            }
-
-            for (int i = 0; i < processes.Length; i++)
-            {
-                try
-                {
-                    processes[i].Kill();
-                    processes[i].WaitForExit(3000);
-                }
-                catch
-                {
-                }
-            }
-            return true;
-        }
-
-        private static void TryDelete(string path)
-        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+            dynamic link = null;
             try
             {
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
+                link = shell.CreateShortcut(path);
+                if (Installation.SamePath((string)link.TargetPath, exe)) File.Delete(path);
             }
-            catch
+            finally
             {
+                if (link != null) Marshal.FinalReleaseComObject((object)link);
+                Marshal.FinalReleaseComObject((object)shell);
             }
         }
 

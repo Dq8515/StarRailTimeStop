@@ -8,6 +8,9 @@ namespace StarRailTimeStop
         private const string DllName = "ViGEmClient.dll";
 
         public const uint VIGEM_ERROR_NONE = 0x20000000;
+        public const uint VIGEM_ERROR_BUS_NOT_FOUND = 0xE0000001;
+        public const uint VIGEM_ERROR_INVALID_TARGET = 0xE0000003;
+        public const uint VIGEM_ERROR_BUS_INVALID_HANDLE = 0xE0000013;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct XUSB_REPORT
@@ -47,12 +50,22 @@ namespace StarRailTimeStop
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint vigem_target_x360_update(IntPtr vigem, IntPtr target, XUSB_REPORT report);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint vigem_target_x360_get_user_index(IntPtr vigem, IntPtr target, out uint index);
+    }
+
+    internal sealed class PadDisconnectedException : InvalidOperationException
+    {
+        internal PadDisconnectedException(uint error)
+            : base("虚拟手柄连接异常（错误 0x" + error.ToString("X8") + "）。") { }
     }
 
     internal sealed class VirtualPad : IDisposable
     {
         private IntPtr client;
         private IntPtr target;
+        private bool canQueryIndex = true;
 
         public VirtualPad()
         {
@@ -99,6 +112,27 @@ namespace StarRailTimeStop
             }
         }
 
+        // Read-only probe. A missing XInput slot alone does not mean the pad disconnected.
+        public void CheckConnection()
+        {
+            if (!canQueryIndex) return;
+            try
+            {
+                uint index;
+                uint error = ViGEmNative.vigem_target_x360_get_user_index(client, target, out index);
+                if (error == ViGEmNative.VIGEM_ERROR_INVALID_TARGET ||
+                    error == ViGEmNative.VIGEM_ERROR_BUS_INVALID_HANDLE ||
+                    error == ViGEmNative.VIGEM_ERROR_BUS_NOT_FOUND)
+                {
+                    throw new PadDisconnectedException(error);
+                }
+            }
+            catch (EntryPointNotFoundException)
+            {
+                canQueryIndex = false; // Older clients still report failures on SetState.
+            }
+        }
+
         public void SetState(ushort buttons, byte leftTrigger)
         {
             if (client == IntPtr.Zero || target == IntPtr.Zero)
@@ -113,7 +147,7 @@ namespace StarRailTimeStop
             uint error = ViGEmNative.vigem_target_x360_update(client, target, report);
             if (error != ViGEmNative.VIGEM_ERROR_NONE)
             {
-                throw new InvalidOperationException("虚拟手柄更新失败（错误 0x" + error.ToString("X8") + "）。");
+                throw new PadDisconnectedException(error);
             }
         }
 
