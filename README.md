@@ -14,11 +14,13 @@
 
 前往 [Releases](https://github.com/Dq8515/StarRailTimeStop/releases/latest) 下载：
 
-| 版本 | 文件 | 说明 |
+| 版本 | 文件名 | 说明 |
 | --- | --- | --- |
-| 安装版 | `StarRailTimeStop-v1.0.0-Setup.exe` | 每用户安装，不需要管理员权限。带快捷方式、卸载器。缺少 ViGEmBus 时可以运行随包的官方驱动安装程序。 |
-| 便携版 | `StarRailTimeStop-v1.0.0-Portable.zip` | 解压后直接运行。压缩包内附带官方 ViGEmBus 驱动安装程序。 |
+| 安装版 | `StarRailTimeStop-v<版本>-Setup.exe` | 每用户安装，不需要管理员权限。带快捷方式、卸载器。缺少 ViGEmBus 时可以运行随包的官方驱动安装程序。 |
+| 便携版 | `StarRailTimeStop-v<版本>-Portable.zip` | 解压后直接运行。压缩包内附带官方 ViGEmBus 驱动安装程序。 |
 | 校验和 | `SHA256SUMS.txt` | 安装版和便携版的 SHA-256 校验值。 |
+
+`<版本>` 是发布版本号，例如 `v1.0.0`。
 
 > 本项目没有代码签名证书。Windows SmartScreen 可能提示“未知发布者”。下载后可以用 `SHA256SUMS.txt` 校验文件。
 
@@ -43,8 +45,9 @@
 
 ## 使用方法
 
-1. 安装版：运行 `StarRailTimeStop-v1.0.0-Setup.exe`，按安装程序提示完成安装。  
-   便携版：解压 `StarRailTimeStop-v1.0.0-Portable.zip`。如果系统没有安装 ViGEmBus，先运行压缩包内的 `ViGEmBus_1.22.0_x64_x86_arm64.exe`。
+1. 按下载的版本解压或安装：
+   - 安装版：运行 `StarRailTimeStop-v<版本>-Setup.exe`，按安装程序提示完成安装。
+   - 便携版：解压 `StarRailTimeStop-v<版本>-Portable.zip`。如果系统没有安装 ViGEmBus，先运行压缩包内的 `ViGEmBus_1.22.0_x64_x86_arm64.exe`。
 2. 启动「崩铁时停」。右上角状态显示「等待崩铁窗口」或「映射已生效」。
 3. 进入游戏战斗。终结技就绪后，按住鼠标上侧键，再按 `1`～`4` 选择对应角色的终结技。
 4. 松开上侧键会取消终结技选择。
@@ -78,7 +81,7 @@
 - Git for Windows（提供 Git Bash 和 `sha256sum`）。
 - Windows 自带的 .NET Framework 4.x C# 编译器 `csc.exe`。
 
-编译主程序：
+编译主程序（参数是版本号）：
 
 ```bash
 ./build.sh 1.0.0
@@ -89,16 +92,16 @@
 - `StarRailTimeStop.exe`
 - `ViGEmClient.dll`
 
-生成发行包：
+生成发行包（参数是发布标签，可以写 `v1.0.0` 或 `1.0.0`）：
 
 ```bash
 ./scripts/build_release.sh v1.0.0
 ```
 
-输出文件在 `dist/`：
+输出文件在 `dist/`，文件名中的 `<版本>` 是发布标签：
 
-- `StarRailTimeStop-v1.0.0-Setup.exe`
-- `StarRailTimeStop-v1.0.0-Portable.zip`
+- `StarRailTimeStop-v<版本>-Setup.exe`
+- `StarRailTimeStop-v<版本>-Portable.zip`
 - `SHA256SUMS.txt`
 
 构建过程不使用 Inno Setup、NSIS、7-Zip 等外部工具。安装器、卸载器和压缩包工具都由本仓库源码编译。
@@ -107,6 +110,7 @@
 
 ```text
 StarRailTimeStop/
+├─ .github/                   CI、发布工作流、issue 模板和 PR 模板
 ├─ src/                       主程序源码（C# WinForms，C# 5 语法）
 ├─ installer/                 原生安装器和卸载器源码
 ├─ assets/                    图标、应用清单、图标来源说明
@@ -114,8 +118,9 @@ StarRailTimeStop/
 ├─ vendor/ViGEmBus/           官方 ViGEmBus 1.22 安装程序与 BSD-3-Clause 许可证
 ├─ tools/ZipBuilder.cs        便携版压缩包工具
 ├─ scripts/build_release.sh   生成安装版、便携版和校验和
-├─ docs/                      界面截图、v1.0.0 发布说明
+├─ docs/                      界面截图与各版本发布说明
 ├─ build.sh                   编译主程序
+├─ CHANGELOG.md               更新日志
 ├─ LICENSE                    GNU GPL v3.0
 └─ THIRD-PARTY-NOTICES.md     第三方组件与图标声明
 ```
@@ -149,6 +154,10 @@ StarRailTimeStop/
 **SmartScreen 提示未知发布者**
 
 发行包没有代码签名。项目源代码完全公开，可用 `SHA256SUMS.txt` 校验下载文件。
+
+## 反馈
+
+遇到问题或有改进建议，请到 [Issues](https://github.com/Dq8515/StarRailTimeStop/issues) 提交。提交前请先查看上面的常见问题。
 
 ## 许可证与声明
 
